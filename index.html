@@ -101,8 +101,12 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid v
       <div><label for="instalacion">Lugar</label><input id="instalacion" placeholder="Ej.: Estación Los Héroes"></div>
     </div>
     <datalist id="contratos"><option>Metro de Santiago</option><option>EFE</option><option>ESVAL</option></datalist>
-    <label for="tema">Tema</label><input id="tema" placeholder="Ej.: Prevención de agresiones en andén">
-    <label for="contenido">Detalle de temas tratados (opcional)</label><textarea id="contenido" placeholder="Puntos principales que se revisaron"></textarea>
+    <label for="selTema">Elegir tema del catálogo</label>
+    <select id="selTema"><option value="">Seleccione un tema para agregarlo…</option></select>
+    <p class="muted" style="margin:6px 0 0;font-size:13px">Puede agregar uno o varios temas. También puede escribir o corregir el tema y el detalle directamente.</p>
+    <label for="tema">Tema</label><input id="tema" placeholder="Elija del catálogo o escriba el tema">
+    <label for="contenido">Detalle de temas tratados</label><textarea id="contenido" placeholder="Se completa al elegir un tema, o escríbalo usted"></textarea>
+    <div class="acts" style="margin-top:8px"><button class="btn" id="limpiarTema" type="button">Limpiar tema y detalle</button></div>
     <div class="row">
       <div><label for="fecha">Fecha</label><input id="fecha" type="date"></div>
       <div class="row" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
@@ -223,6 +227,16 @@ let S=store.get(KEY,null)||nuevoEstado();
 function nuevoEstado(){const d=new Date(),p=n=>String(n).padStart(2,"0");return{empresa:"ESERT",contrato:"",instalacion:"",tipo:"Charla Diaria (5 min)",tema:"",contenido:"",fecha:d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()),horaIni:p(d.getHours())+":"+p(d.getMinutes()),horaFin:"",relator:"",cargoRel:"",asist:[],firmaRel:null}}
 const campos=["empresa","contrato","instalacion","tipo","tema","contenido","fecha","horaIni","horaFin","relator","cargoRel"];
 function pinta(){campos.forEach(k=>{$("#"+k).value=S[k]??""});pintaDecl();lista()}
+// Catálogo de temas (temas.json, editable desde la planilla)
+let CAT=[];
+fetch("temas.json").then(r=>r.ok?r.json():[]).then(d=>{CAT=Array.isArray(d)?d.filter(x=>x&&x.tema):[];const sel=$("#selTema");sel.innerHTML='<option value="">Seleccione un tema para agregarlo…</option>'+CAT.map((x,i)=>'<option value="'+i+'">'+esc(x.tema)+'</option>').join("")}).catch(()=>{$("#selTema").innerHTML='<option value="">Catálogo no disponible: escriba el tema</option>'});
+$("#selTema").addEventListener("change",e=>{const x=CAT[+e.target.value];e.target.value="";if(!x)return;
+  const t=S.tema.trim(),c=S.contenido.trim();
+  if(t.split(" / ").includes(x.tema)){toast("Ese tema ya está agregado");return}
+  if(!t){S.tema=x.tema;S.contenido=c?(c+(x.detalle?"\n"+x.detalle:"")):x.detalle}
+  else{S.tema=t+" / "+x.tema;S.contenido=(c?c+"\n":"")+(x.detalle?x.tema+": "+x.detalle:"")}
+  $("#tema").value=S.tema;$("#contenido").value=S.contenido;guarda();toast("Tema agregado: "+x.tema)});
+$("#limpiarTema").onclick=()=>{S.tema="";S.contenido="";$("#tema").value="";$("#contenido").value="";guarda()};
 function guarda(){if(!store.set(KEY,S))toast("No se pudo guardar el borrador en este equipo")}
 campos.forEach(k=>$("#"+k).addEventListener("input",e=>{S[k]=e.target.value;guarda();if(k=="empresa")pintaDecl()}));
 $("#rutA").addEventListener("blur",e=>{if(e.target.value)e.target.value=fmtRut(e.target.value)});
@@ -301,9 +315,12 @@ function pdf(R){
     const T0=224,T1=240,T2=256,T3=280;box(44,T0,853,T3);box(44,T0,127,T3,1);txt("Temas tratados:",85,(T0+T3)/2,{b:1,s:6.5,a:"center"});
     [T1,T2].forEach(y=>doc.line(X(127),X(y),X(853),X(y)));
     [["Relator:",T0,T1],["Cargo:",T1,T2],["Firma:",T2,T3]].forEach(([t,a,b])=>{box(553,a,626,b,1);txt(t,590,(a+b)/2,{b:1,s:6.5,a:"center"})});
-    doc.setFontSize(7.2);doc.setFont("helvetica","normal");
-    const lt=doc.splitTextToSize([R.tema,R.contenido].filter(Boolean).join(" — "),X(420));
-    [(T0+T1)/2,(T1+T2)/2,(T2+T3)/2].forEach((y,i)=>{let l=lt[i];if(l===undefined)return;if(i==2&&lt.length>3)l=doc.splitTextToSize(lt.slice(2).join(" "),X(420)).slice(0,2).join("\n");txt(l,130,y,{s:7.2})});
+    // Temas: se ajusta el tamaño de letra para que todo quepa en las 3 filas del recuadro
+    {const texto=(R.contenido&&R.contenido.trim()?(R.tema+" — "+R.contenido.replace(/\n+/g," · ")):R.tema).trim();const filas=[[T0,T1],[T1,T2],[T2,T3]],W=X(418);
+     let elegido=null;doc.setFont("helvetica","normal");
+     for(const f of [7.2,6.8,6.4,6,5.6,5.2,4.8]){doc.setFontSize(f);const lh=f*0.3528*1.18,ls=doc.splitTextToSize(texto,W);const cap=filas.map(([a,b])=>Math.max(1,Math.floor((X(b-a)-0.6)/lh)));if(cap.reduce((p,c)=>p+c,0)>=ls.length||f==4.8){elegido={f,lh,ls,cap};break}}
+     const {f,lh,ls,cap}=elegido;doc.setFontSize(f);let k=0;
+     filas.forEach(([a,b],i)=>{const n=cap[i];let part=ls.slice(k,k+n);k+=n;if(i==2&&k<ls.length&&part.length){part[part.length-1]=part[part.length-1].replace(/.{0,2}$/,"…")}if(!part.length)return;const h=part.length*lh,y0=X(a)+(X(b-a)-h)/2+lh*0.5;part.forEach((l,j)=>doc.text(l,X(130),y0+j*lh,{baseline:"middle"}))});}
     txt(R.relator,630,(T0+T1)/2,{s:7.5,w:220});txt(R.cargoRel||"",630,(T1+T2)/2,{s:7.5,w:220});img(R.firmaRel,628,T2+1,770,T3-1);
     // Tabla asistentes
     const cols=[43,79,466,604,711,847],y0=290,hh=17,rh=17.6;
