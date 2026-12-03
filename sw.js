@@ -1,6 +1,6 @@
 // Service worker: permite usar la app sin conexión.
 // Al publicar una nueva versión, cambie VERSION para que los teléfonos la actualicen.
-const VERSION = "cap-esert-v2";
+const VERSION = "cap-esert-v3";
 const SHELL = ["./", "index.html", "jspdf.umd.min.js", "temas.json", "manifest.webmanifest",
   "icon-192.png", "icon-512.png", "maskable-512.png", "apple-touch-icon.png", "favicon.png"];
 

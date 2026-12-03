@@ -19,6 +19,7 @@
    COLOUR and TYPE: azul oxford, blanco, magenta para la acción principal; Red Hat
    LAYOUT: una columna, pasos numerados, botón fijo abajo */
 :root{color-scheme:light dark;--bg:light-dark(#eef1f7,#070f26);--card:light-dark(#fff,#111a36);--ink:light-dark(#0b1f4b,#e8ecf7);--mut:light-dark(#5a6480,#9aa4c2);--line:light-dark(#d5dae6,#26304f);--acc:#e0115f;--ok:#0f8a4b;--band:#0b1f4b}
+@supports not (color:light-dark(#000,#fff)){:root{--bg:#eef1f7;--card:#fff;--ink:#0b1f4b;--mut:#5a6480;--line:#d5dae6}}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Red Hat Text",system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow-x:clip;padding-bottom:96px}
@@ -204,20 +205,20 @@ function fmtRut(r){r=limpiaRut(r);if(r.length<2)return r;const c=r.slice(0,-1).r
 
 // Pad de firma
 function Pad(box){
-  const cv=box.querySelector("canvas"),ctx=cv.getContext("2d");let draw=false,empty=true,last=null;
+  const cv=box.querySelector("canvas"),ctx=cv.getContext("2d");let draw=false,empty=true,last=null,trazo=0;
   function size(){const r=box.getBoundingClientRect(),dpr=Math.max(1,Math.min(2,window.devicePixelRatio||1));const img=empty?null:cv.toDataURL();cv.width=r.width*dpr;cv.height=r.height*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.lineWidth=2.4;ctx.lineCap="round";ctx.lineJoin="round";ctx.strokeStyle="#0b1f4b";if(img){const i=new Image();i.onload=()=>ctx.drawImage(i,0,0,r.width,r.height);i.src=img}}
   const pos=e=>{const r=cv.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
   cv.addEventListener("pointerdown",e=>{e.preventDefault();cv.setPointerCapture(e.pointerId);draw=true;last=pos(e);ctx.beginPath();ctx.arc(last.x,last.y,1.1,0,7);ctx.fillStyle="#0b1f4b";ctx.fill();empty=false;box.querySelector("span").style.opacity=0});
-  cv.addEventListener("pointermove",e=>{if(!draw)return;e.preventDefault();const p=pos(e);ctx.beginPath();ctx.moveTo(last.x,last.y);ctx.lineTo(p.x,p.y);ctx.stroke();last=p});
+  cv.addEventListener("pointermove",e=>{if(!draw)return;e.preventDefault();const p=pos(e);ctx.beginPath();ctx.moveTo(last.x,last.y);ctx.lineTo(p.x,p.y);ctx.stroke();trazo+=Math.hypot(p.x-last.x,p.y-last.y);last=p});
   const end=()=>{draw=false};cv.addEventListener("pointerup",end);cv.addEventListener("pointercancel",end);
   const ro=new ResizeObserver(size);ro.observe(box);
   return{
-    clear(){ctx.clearRect(0,0,cv.width,cv.height);empty=true;box.querySelector("span").style.opacity=1},
-    isEmpty:()=>empty,
+    clear(){ctx.clearRect(0,0,cv.width,cv.height);empty=true;trazo=0;box.querySelector("span").style.opacity=1},
+    isEmpty:()=>empty||trazo<60,
     // exporta recortado, fondo blanco, JPEG liviano
     png(){const W=cv.width,H=cv.height,d=ctx.getImageData(0,0,W,H).data;let x0=W,y0=H,x1=0,y1=0;for(let y=0;y<H;y+=2)for(let x=0;x<W;x+=2){if(d[(y*W+x)*4+3]>0){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}}
       if(x1<=x0){x0=0;y0=0;x1=W;y1=H}const pd=10;x0=Math.max(0,x0-pd);y0=Math.max(0,y0-pd);x1=Math.min(W,x1+pd);y1=Math.min(H,y1+pd);
-      const w=x1-x0,h=y1-y0,sc=Math.min(1,500/w),o=document.createElement("canvas");o.width=Math.round(w*sc);o.height=Math.round(h*sc);const oc=o.getContext("2d");oc.fillStyle="#fff";oc.fillRect(0,0,o.width,o.height);oc.drawImage(cv,x0,y0,w,h,0,0,o.width,o.height);return o.toDataURL("image/jpeg",.8)}
+      const w=x1-x0,h=y1-y0,sc=Math.min(1,360/w),o=document.createElement("canvas");o.width=Math.round(w*sc);o.height=Math.round(h*sc);const oc=o.getContext("2d");oc.fillStyle="#fff";oc.fillRect(0,0,o.width,o.height);oc.drawImage(cv,x0,y0,w,h,0,0,o.width,o.height);return o.toDataURL("image/jpeg",.75)}
   };
 }
 const padA=Pad($("#padA")),padR=Pad($("#padR"));
@@ -237,7 +238,9 @@ $("#selTema").addEventListener("change",e=>{const x=CAT[+e.target.value];e.targe
   else{S.tema=t+" / "+x.tema;S.contenido=(c?c+"\n":"")+(x.detalle?x.tema+": "+x.detalle:"")}
   $("#tema").value=S.tema;$("#contenido").value=S.contenido;guarda();toast("Tema agregado: "+x.tema)});
 $("#limpiarTema").onclick=()=>{S.tema="";S.contenido="";$("#tema").value="";$("#contenido").value="";guarda()};
-function guarda(){if(!store.set(KEY,S))toast("No se pudo guardar el borrador en este equipo")}
+function recortaHist(){const h=store.get(HKEY,[]);if(h.length<=1)return false;h.splice(Math.ceil(h.length/2));return store.set(HKEY,h)}
+function guarda(){if(store.set(KEY,S))return;while(recortaHist()){if(store.set(KEY,S)){toast("Memoria llena: se borraron las actas más antiguas del historial");return}}toast("Memoria del teléfono llena: no se pudo guardar el borrador. Termine y genere el acta pronto.")}
+function guardaHist(R){let h=[R,...store.get(HKEY,[])].slice(0,15);while(h.length){if(store.set(HKEY,h))return true;h.pop()}return false}
 campos.forEach(k=>$("#"+k).addEventListener("input",e=>{S[k]=e.target.value;guarda();if(k=="empresa")pintaDecl()}));
 $("#rutA").addEventListener("blur",e=>{if(e.target.value)e.target.value=fmtRut(e.target.value)});
 
@@ -254,7 +257,7 @@ $("#addA").onclick=()=>{
   if(!rutValido(rut))return err.textContent="El RUT no es válido. Revise número y dígito verificador.";
   if(S.asist.some(a=>limpiaRut(a.rut)==limpiaRut(rut)))return err.textContent="Este RUT ya está registrado en esta actividad.";
   if(nom.length<5)return err.textContent="Ingrese el nombre completo.";
-  if(padA.isEmpty())return err.textContent="Falta la firma del trabajador.";
+  if(padA.isEmpty())return err.textContent="Falta la firma del trabajador, o es demasiado corta. Firme de nuevo.";
   err.textContent="";const t=new Date();
   S.asist.push({rut,nombre:nom.toUpperCase(),cargo,hora:t.toLocaleTimeString("es-CL",{hour:"2-digit",minute:"2-digit",hour12:false}),ts:t.toISOString(),firma:padA.png()});
   guarda();lista();padA.clear();$("#rutA").value="";$("#nomA").value="";$("#rutA").focus({preventScroll:true});toast("Asistente agregado: "+nom);
@@ -270,7 +273,7 @@ document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{document.que
 
 // Validación y PDF
 function valida(){
-  const f=[];if(!S.tema.trim())f.push("tema");if(!S.instalacion.trim())f.push("lugar");if(!S.fecha)f.push("fecha");if(!S.horaIni)f.push("hora de inicio");if(!S.relator.trim())f.push("nombre del relator");if(!S.asist.length)f.push("al menos un asistente");if(padR.isEmpty()&&!S.firmaRel)f.push("firma del relator");
+  const f=[];if(!S.tema.trim())f.push("tema");if(!S.instalacion.trim())f.push("lugar");if(!S.fecha)f.push("fecha");if(!S.horaIni)f.push("hora de inicio");if(S.horaIni&&S.horaFin&&S.horaFin<S.horaIni)f.push("una hora de término posterior a la de inicio");if(!S.relator.trim())f.push("nombre del relator");if(!S.asist.length)f.push("al menos un asistente");if(padR.isEmpty()&&!S.firmaRel)f.push("firma del relator");
   return f;
 }
 function folio(){const d=new Date(),p=n=>String(n).padStart(2,"0");return (S.empresa=="ESERT"?"ES":"EM")+"-"+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+"-"+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())}
@@ -284,7 +287,9 @@ function pdf(R){
   doc.setProperties({title:"Registro de Capacitación "+R.folio,subject:"SSO-R-01 Registro de Capacitación",keywords:JSON.stringify({folio:R.folio,empresa:R.empresa,tema:R.tema,fecha:R.fecha,asistentes:R.asist.map(a=>a.rut)}),creator:"Registro de capacitación en terreno"});
   doc.setLineWidth(0.2);doc.setDrawColor(0);
   const box=(x0,y0,x1,y1,fill)=>{if(fill){doc.setFillColor(...CEL);doc.rect(X(x0),X(y0),X(x1-x0),X(y1-y0),"FD")}else doc.rect(X(x0),X(y0),X(x1-x0),X(y1-y0))};
-  const txt=(t,x,y,o={})=>{doc.setFont("helvetica",o.b?"bold":"normal");doc.setFontSize(o.s||7.5);doc.text(String(t),X(x),X(y),{align:o.a||"left",baseline:"middle",maxWidth:o.w?X(o.w):undefined})};
+  const txt=(t,x,y,o={})=>{doc.setFont("helvetica",o.b?"bold":"normal");let f=o.s||7.5;t=String(t);
+    if(o.w){const W=X(o.w);doc.setFontSize(f);while(doc.getTextWidth(t)>W&&f>5.5){f-=0.3;doc.setFontSize(f)}if(doc.getTextWidth(t)>W){while(t.length>1&&doc.getTextWidth(t+"…")>W)t=t.slice(0,-1);t=t.trimEnd()+"…"}}
+    doc.setFontSize(f);doc.text(t,X(x),X(y),{align:o.a||"left",baseline:"middle"})};
   const img=(data,x0,y0,x1,y1)=>{try{const p=doc.getImageProperties(data),mw=X(x1-x0)-1,mh=X(y1-y0)-0.8,sc=Math.min(mw/p.width,mh/p.height);doc.addImage(data,"JPEG",X(x0)+0.5+(mw-p.width*sc)/2,X(y0)+0.4+(mh-p.height*sc)/2,p.width*sc,p.height*sc)}catch(e){}};
   const total=Math.max(1,Math.ceil(R.asist.length/FILAS));
   for(let pg=0;pg<total;pg++){
@@ -352,8 +357,8 @@ $("#emitir").onclick=async()=>{
   if(!S.horaFin){const d=new Date();S.horaFin=String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")}
   const R={...S,asist:S.asist.slice(),folio:folio(),emitida:new Date().toLocaleString("es-CL",{hour12:false})};
   const btn=$("#emitir");btn.disabled=true;btn.textContent="Generando acta…";
-  try{const doc=pdf(R);const h=store.get(HKEY,[]);h.unshift(R);
-    if(!store.set(HKEY,h.slice(0,40)))store.set(HKEY,h.slice(0,10))
+  try{const doc=pdf(R);
+    if(!guardaHist(R))toast("Acta generada, pero no cupo en el historial del teléfono: compártala o descárguela ahora")
     const f=archivoActa(doc,R);abreResultado(f);
     S=nuevoEstado();S.empresa=R.empresa;S.contrato=R.contrato;S.instalacion=R.instalacion;S.relator=R.relator;S.cargoRel=R.cargoRel;S.tipo=R.tipo;guarda();padA.clear();padR.clear();pinta();
   }catch(e){toast("Error al generar el acta: "+e.message)}
