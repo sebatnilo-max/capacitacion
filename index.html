@@ -227,7 +227,7 @@ const padA=Pad($("#padA")),padR=Pad($("#padR"));
 let S=store.get(KEY,null)||nuevoEstado();
 function nuevoEstado(){const d=new Date(),p=n=>String(n).padStart(2,"0");return{empresa:"ESERT",contrato:"",instalacion:"",tipo:"Charla Diaria (5 min)",tema:"",contenido:"",fecha:d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()),horaIni:p(d.getHours())+":"+p(d.getMinutes()),horaFin:"",relator:"",cargoRel:"",asist:[],firmaRel:null}}
 const campos=["empresa","contrato","instalacion","tipo","tema","contenido","fecha","horaIni","horaFin","relator","cargoRel"];
-function pinta(){campos.forEach(k=>{$("#"+k).value=S[k]??""});pintaDecl();lista()}
+function pinta(){campos.forEach(k=>{$("#"+k).value=S[k]??""});["tipo","empresa"].forEach(k=>{const el=$("#"+k);if(el.value!==S[k]){S[k]=el.value}});pintaDecl();lista()}
 // Catálogo de temas (temas.json, editable desde la planilla)
 let CAT=[];
 fetch("temas.json").then(r=>r.ok?r.json():[]).then(d=>{CAT=Array.isArray(d)?d.filter(x=>x&&x.tema):[];const sel=$("#selTema");sel.innerHTML='<option value="">Seleccione un tema para agregarlo…</option>'+CAT.map((x,i)=>'<option value="'+i+'">'+esc(x.tema)+'</option>').join("")}).catch(()=>{$("#selTema").innerHTML='<option value="">Catálogo no disponible: escriba el tema</option>'});
@@ -241,7 +241,9 @@ $("#limpiarTema").onclick=()=>{S.tema="";S.contenido="";$("#tema").value="";$("#
 function recortaHist(){const h=store.get(HKEY,[]);if(h.length<=1)return false;h.splice(Math.ceil(h.length/2));return store.set(HKEY,h)}
 function guarda(){if(store.set(KEY,S))return;while(recortaHist()){if(store.set(KEY,S)){toast("Memoria llena: se borraron las actas más antiguas del historial");return}}toast("Memoria del teléfono llena: no se pudo guardar el borrador. Termine y genere el acta pronto.")}
 function guardaHist(R){let h=[R,...store.get(HKEY,[])].slice(0,15);while(h.length){if(store.set(HKEY,h))return true;h.pop()}return false}
-campos.forEach(k=>$("#"+k).addEventListener("input",e=>{S[k]=e.target.value;guarda();if(k=="empresa")pintaDecl()}));
+campos.forEach(k=>["input","change"].forEach(ev=>$("#"+k).addEventListener(ev,e=>{if(S[k]===e.target.value)return;S[k]=e.target.value;guarda();if(k=="empresa")pintaDecl()})));
+// Sincroniza el estado con lo que se ve en pantalla (respaldo para navegadores que no avisan los cambios)
+function sincroniza(){campos.forEach(k=>{const el=$("#"+k);if(el&&S[k]!==el.value)S[k]=el.value})}
 $("#rutA").addEventListener("blur",e=>{if(e.target.value)e.target.value=fmtRut(e.target.value)});
 
 function lista(){
@@ -273,7 +275,7 @@ document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{document.que
 
 // Validación y PDF
 function valida(){
-  const f=[];if(!S.tema.trim())f.push("tema");if(!S.instalacion.trim())f.push("lugar");if(!S.fecha)f.push("fecha");if(!S.horaIni)f.push("hora de inicio");if(S.horaIni&&S.horaFin&&S.horaFin<S.horaIni)f.push("una hora de término posterior a la de inicio");if(!S.relator.trim())f.push("nombre del relator");if(!S.asist.length)f.push("al menos un asistente");if(padR.isEmpty()&&!S.firmaRel)f.push("firma del relator");
+  const f=[];if(!S.tema.trim())f.push("tema");if(!S.instalacion.trim())f.push("lugar");if(!S.fecha)f.push("fecha");if(!TIPOS.some(t=>t[0]===S.tipo))f.push("tipo de actividad");if(!S.horaIni)f.push("hora de inicio");if(S.horaIni&&S.horaFin&&S.horaFin<S.horaIni)f.push("una hora de término posterior a la de inicio");if(!S.relator.trim())f.push("nombre del relator");if(!S.asist.length)f.push("al menos un asistente");if(padR.isEmpty()&&!S.firmaRel)f.push("firma del relator");
   return f;
 }
 function folio(){const d=new Date(),p=n=>String(n).padStart(2,"0");return (S.empresa=="ESERT"?"ES":"EM")+"-"+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+"-"+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())}
@@ -350,6 +352,7 @@ $("#resShare").onclick=async()=>{if(!ULT)return;const r=await compartir(ULT);if(
 $("#resDown").onclick=()=>{if(!ULT)return;descargar(ULT);if(!puedeCompartir(ULT))$("#resHelp").classList.remove("hide");toast("PDF descargado")};
 $("#resClose").onclick=()=>$("#resModal").classList.add("hide");
 $("#emitir").onclick=async()=>{
+  sincroniza();
   const f=valida();const err=$("#errFin");
   if(f.length){err.textContent="Falta completar: "+f.join(", ")+".";err.scrollIntoView({behavior:"smooth",block:"center"});return}
   err.textContent="";if(!window.jspdf){toast("No se cargó el generador de PDF");return}
