@@ -47,6 +47,12 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid v
 .pad canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:10px}
 .pad span{position:absolute;left:12px;bottom:8px;font-size:12px;color:#8a93ad;pointer-events:none}
 .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.cat{max-height:320px;overflow-y:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.cat .ct{display:flex;gap:12px;align-items:flex-start;margin:0;padding:11px 12px;border-top:1px solid var(--line);font-size:15px;font-weight:400;color:var(--ink);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.cat .ct:first-child{border-top:0}
+.cat .ct input{flex:none;width:22px;height:22px;min-height:0;margin:1px 0 0;padding:0;accent-color:var(--acc)}
+.cat .ct.on{background:var(--card);font-weight:600}
+.cat p{margin:0;padding:12px;color:var(--mut);font-size:14px}
 .list{list-style:none;margin:0;padding:0}
 .list li{display:grid;grid-template-columns:28px minmax(0,1fr) 92px 40px;gap:8px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
 .list li:first-child{border-top:0}
@@ -80,7 +86,8 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid v
 <body>
 <header>
   <h1>Registro de capacitación en terreno</h1>
-  <p id="sub">Prevención de Riesgos · ESERT / EME-SG</p>
+  <p id="sub">Prevención de Riesgos · ESERT / EME-SG · <span id="ver">versión 5</span></p>
+  <div class="inst hide" id="updBox"><p>Hay una versión nueva de la app. Si está registrando una firma de asistente, agréguela primero.</p><button class="btn" id="updBtn" type="button">Actualizar ahora</button></div>
   <div class="inst hide" id="instBox"><p id="instTxt">Instale la app en este teléfono para usarla sin conexión.</p><button class="btn" id="instBtn" type="button">Instalar</button><button class="x" id="instX" type="button" aria-label="Cerrar aviso" style="color:#fff">×</button></div>
   <div class="tabs" role="tablist">
     <button role="tab" aria-selected="true" data-v="reg">Registro actual</button>
@@ -102,9 +109,9 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid v
       <div><label for="instalacion">Lugar</label><input id="instalacion" placeholder="Ej.: Estación Los Héroes"></div>
     </div>
     <datalist id="contratos"><option>Metro de Santiago</option><option>EFE</option><option>ESVAL</option></datalist>
-    <label for="selTema">Elegir tema del catálogo</label>
-    <select id="selTema"><option value="">Seleccione un tema para agregarlo…</option></select>
-    <p class="muted" style="margin:6px 0 0;font-size:13px">Puede agregar uno o varios temas. También puede escribir o corregir el tema y el detalle directamente.</p>
+    <label id="catTit">Temas del catálogo <span class="muted" id="catCnt" style="font-weight:400"></span></label>
+    <div class="cat" id="catTemas" role="group" aria-labelledby="catTit"><p>Cargando catálogo…</p></div>
+    <p class="muted" style="margin:6px 0 0;font-size:13px">Marque uno o varios temas; desmarque para quitarlo. También puede escribir o corregir el tema y el detalle directamente.</p>
     <label for="tema">Tema</label><input id="tema" placeholder="Elija del catálogo o escriba el tema">
     <label for="contenido">Detalle de temas tratados</label><textarea id="contenido" placeholder="Se completa al elegir un tema, o escríbalo usted"></textarea>
     <div class="acts" style="margin-top:8px"><button class="btn" id="limpiarTema" type="button">Limpiar tema y detalle</button></div>
@@ -215,6 +222,7 @@ function Pad(box){
   return{
     clear(){ctx.clearRect(0,0,cv.width,cv.height);empty=true;trazo=0;box.querySelector("span").style.opacity=1},
     isEmpty:()=>empty||trazo<60,
+    usado:()=>!empty,
     // exporta recortado, fondo blanco, JPEG liviano
     png(){const W=cv.width,H=cv.height,d=ctx.getImageData(0,0,W,H).data;let x0=W,y0=H,x1=0,y1=0;for(let y=0;y<H;y+=2)for(let x=0;x<W;x+=2){if(d[(y*W+x)*4+3]>0){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}}
       if(x1<=x0){x0=0;y0=0;x1=W;y1=H}const pd=10;x0=Math.max(0,x0-pd);y0=Math.max(0,y0-pd);x1=Math.min(W,x1+pd);y1=Math.min(H,y1+pd);
@@ -225,19 +233,39 @@ const padA=Pad($("#padA")),padR=Pad($("#padR"));
 
 // Estado
 let S=store.get(KEY,null)||nuevoEstado();
-function nuevoEstado(){const d=new Date(),p=n=>String(n).padStart(2,"0");return{empresa:"ESERT",contrato:"",instalacion:"",tipo:"Charla Diaria (5 min)",tema:"",contenido:"",fecha:d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()),horaIni:p(d.getHours())+":"+p(d.getMinutes()),horaFin:"",relator:"",cargoRel:"",asist:[],firmaRel:null}}
+function nuevoEstado(){const d=new Date(),p=n=>String(n).padStart(2,"0");return{empresa:"ESERT",contrato:"",instalacion:"",tipo:"Charla Diaria (5 min)",tema:"",contenido:"",temasSel:[],auto:{tema:"",contenido:""},fecha:d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()),horaIni:p(d.getHours())+":"+p(d.getMinutes()),horaFin:"",relator:"",cargoRel:"",asist:[],firmaRel:null}}
 const campos=["empresa","contrato","instalacion","tipo","tema","contenido","fecha","horaIni","horaFin","relator","cargoRel"];
-function pinta(){campos.forEach(k=>{$("#"+k).value=S[k]??""});["tipo","empresa"].forEach(k=>{const el=$("#"+k);if(el.value!==S[k]){S[k]=el.value}});pintaDecl();lista()}
+function pinta(){campos.forEach(k=>{$("#"+k).value=S[k]??""});["tipo","empresa"].forEach(k=>{const el=$("#"+k);if(el.value!==S[k]){S[k]=el.value}});pintaDecl();pintaCat();lista()}
 // Catálogo de temas (temas.json, editable desde la planilla)
 let CAT=[];
-fetch("temas.json").then(r=>r.ok?r.json():[]).then(d=>{CAT=Array.isArray(d)?d.filter(x=>x&&x.tema):[];const sel=$("#selTema");sel.innerHTML='<option value="">Seleccione un tema para agregarlo…</option>'+CAT.map((x,i)=>'<option value="'+i+'">'+esc(x.tema)+'</option>').join("")}).catch(()=>{$("#selTema").innerHTML='<option value="">Catálogo no disponible: escriba el tema</option>'});
-$("#selTema").addEventListener("change",e=>{const x=CAT[+e.target.value];e.target.value="";if(!x)return;
-  const t=S.tema.trim(),c=S.contenido.trim();
-  if(t.split(" / ").includes(x.tema)){toast("Ese tema ya está agregado");return}
-  if(!t){S.tema=x.tema;S.contenido=c?(c+(x.detalle?"\n"+x.detalle:"")):x.detalle}
-  else{S.tema=t+" / "+x.tema;S.contenido=(c?c+"\n":"")+(x.detalle?x.tema+": "+x.detalle:"")}
-  $("#tema").value=S.tema;$("#contenido").value=S.contenido;guarda();toast("Tema agregado: "+x.tema)});
-$("#limpiarTema").onclick=()=>{S.tema="";S.contenido="";$("#tema").value="";$("#contenido").value="";guarda()};
+// Catálogo como lista de casillas: cada tema marcado queda visible y se puede desmarcar
+function textoTemas(ns){const xs=ns.map(n=>CAT.find(x=>x.tema===n)).filter(Boolean);if(!xs.length)return{tema:"",contenido:""};
+  if(xs.length==1)return{tema:xs[0].tema,contenido:xs[0].detalle||""};
+  return{tema:xs.map(x=>x.tema).join(" / "),contenido:xs.filter(x=>x.detalle).map(x=>x.tema+": "+x.detalle).join("\n")}}
+function iniciaSel(){if(!Array.isArray(S.temasSel)){const ps=(S.tema||"").split(" / ").map(t=>t.trim());S.temasSel=CAT.map(x=>x.tema).filter(n=>ps.includes(n))}
+  if(!S.auto)S.auto=textoTemas(S.temasSel)}
+function pintaCat(){const box=$("#catTemas");if(!CAT.length)return;const sel=S.temasSel||[];
+  box.querySelectorAll("input").forEach(c=>{const on=sel.includes(CAT[+c.value].tema);c.checked=on;c.parentNode.classList.toggle("on",on)});
+  $("#catCnt").textContent=sel.length?"· "+sel.length+(sel.length==1?" marcado":" marcados"):""}
+function quitaTexto(campo,x){const v=S[campo];if(campo=="tema")return v.split(" / ").filter(t=>t.trim()!==x.tema).join(" / ");
+  return v.split("\n").filter(l=>l.trim()!==(x.tema+": "+x.detalle).trim()&&l.trim()!==(x.detalle||"").trim()).join("\n")}
+function marcaTema(i,on){const x=CAT[i];if(!x)return;iniciaSel();const antes=S.auto||{tema:"",contenido:""};
+  if(on){if(!S.temasSel.includes(x.tema))S.temasSel.push(x.tema)}else S.temasSel=S.temasSel.filter(n=>n!==x.tema);
+  const ahora=textoTemas(S.temasSel);let manual=false;
+  ["tema","contenido"].forEach(k=>{const v=(S[k]||"").trim();
+    if(!v||v===antes[k].trim())S[k]=ahora[k];
+    else if(on){if(k=="tema"){if(!v.split(" / ").includes(x.tema))S[k]=v+" / "+x.tema}else if(x.detalle&&!v.includes(x.detalle))S[k]=v+"\n"+x.tema+": "+x.detalle}
+    else{const q=quitaTexto(k,x);if(q===S[k])manual=true;S[k]=q}});
+  S.auto=ahora;$("#tema").value=S.tema;$("#contenido").value=S.contenido;guarda();pintaCat();
+  toast(on?"Tema agregado: "+x.tema:(manual?"Tema desmarcado. Revise el detalle: tenía cambios escritos a mano":"Tema quitado: "+x.tema))}
+fetch("temas.json").then(r=>r.ok?r.json():[]).then(d=>{CAT=Array.isArray(d)?d.filter(x=>x&&x.tema):[];
+  $("#catTemas").innerHTML=CAT.length?CAT.map((x,i)=>'<label class="ct"><input type="checkbox" value="'+i+'"><span>'+esc(x.tema)+'</span></label>').join(""):'<p>Catálogo vacío: escriba el tema.</p>';
+  iniciaSel();pintaCat()}).catch(()=>{$("#catTemas").innerHTML='<p>Catálogo no disponible: escriba el tema.</p>'});
+// "change" en la casilla; se usa el estado real de la casilla, no un conteo de toques
+$("#catTemas").addEventListener("change",e=>{const c=e.target;if(!c||c.type!=="checkbox")return;marcaTema(+c.value,c.checked)});
+// Si el tema se edita a mano y se borra un tema del catálogo, su casilla se desmarca
+$("#tema").addEventListener("input",()=>{if(!Array.isArray(S.temasSel)||!S.temasSel.length)return;const ps=$("#tema").value.split(" / ").map(t=>t.trim());const n=S.temasSel.filter(t=>ps.includes(t));if(n.length!==S.temasSel.length){S.temasSel=n;S.auto=textoTemas(n);guarda();pintaCat()}});
+$("#limpiarTema").onclick=()=>{S.tema="";S.contenido="";S.temasSel=[];S.auto={tema:"",contenido:""};$("#tema").value="";$("#contenido").value="";guarda();pintaCat()};
 function recortaHist(){const h=store.get(HKEY,[]);if(h.length<=1)return false;h.splice(Math.ceil(h.length/2));return store.set(HKEY,h)}
 function guarda(){if(store.set(KEY,S))return;while(recortaHist()){if(store.set(KEY,S)){toast("Memoria llena: se borraron las actas más antiguas del historial");return}}toast("Memoria del teléfono llena: no se pudo guardar el borrador. Termine y genere el acta pronto.")}
 function guardaHist(R){let h=[R,...store.get(HKEY,[])].slice(0,15);while(h.length){if(store.set(HKEY,h))return true;h.pop()}return false}
@@ -347,7 +375,7 @@ function archivoActa(doc,R){const blob=doc.output("blob"),name=nombreArchivo(R);
 const puedeCompartir=f=>!!(navigator.canShare&&navigator.canShare({files:[f.file]}));
 async function compartir(f){if(!puedeCompartir(f))return"no";try{await navigator.share({files:[f.file],title:f.name,text:"Registro de capacitación "+f.R.folio+" – "+f.R.tema});return"ok"}catch(e){return e.name=="AbortError"?"cancelado":"no"}}
 function descargar(f){const a=document.createElement("a");a.href=URL.createObjectURL(f.blob);a.download=f.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}
-function abreResultado(f){ULT=f;$("#resTxt").textContent=f.R.tema+" · "+f.R.asist.length+" asistentes · Folio "+f.R.folio;const ok=puedeCompartir(f);$("#resShare").classList.toggle("hide",!ok);$("#resHelp").classList.add("hide");$("#resModal").classList.remove("hide");setTimeout(()=>(ok?$("#resShare"):$("#resDown")).focus(),50)}
+function abreResultado(f){ULT=f;$("#resTxt").textContent=f.R.tema+" · Tipo marcado: "+f.R.tipo+" · "+f.R.asist.length+" asistentes · Folio "+f.R.folio;const ok=puedeCompartir(f);$("#resShare").classList.toggle("hide",!ok);$("#resHelp").classList.add("hide");$("#resModal").classList.remove("hide");setTimeout(()=>(ok?$("#resShare"):$("#resDown")).focus(),50)}
 $("#resShare").onclick=async()=>{if(!ULT)return;const r=await compartir(ULT);if(r=="ok")toast("Acta compartida");else if(r=="no"){descargar(ULT);$("#resHelp").classList.remove("hide")}};
 $("#resDown").onclick=()=>{if(!ULT)return;descargar(ULT);if(!puedeCompartir(ULT))$("#resHelp").classList.remove("hide");toast("PDF descargado")};
 $("#resClose").onclick=()=>$("#resModal").classList.add("hide");
@@ -387,7 +415,19 @@ if(ios&&!standalone&&!cerrado){$("#instTxt").innerHTML="Para instalar: toque <b>
 $("#instBtn").onclick=async()=>{if(!promptInst)return;promptInst.prompt();const r=await promptInst.userChoice;promptInst=null;$("#instBox").classList.add("hide");if(r.outcome=="accepted")toast("App instalada")};
 $("#instX").onclick=()=>{$("#instBox").classList.add("hide");store.set("capTerreno.instCerrado",true)};
 window.addEventListener("appinstalled",()=>$("#instBox").classList.add("hide"));
-if("serviceWorker" in navigator&&location.protocol!="file:"){navigator.serviceWorker.register("sw.js").catch(()=>{})}
+// Actualizaciones: revisa si hay versión nueva cada vez que se vuelve a la app y la aplica sin perder el borrador
+if("serviceWorker" in navigator&&location.protocol!="file:"){
+  let tenia=!!navigator.serviceWorker.controller,recargando=false;
+  const libre=()=>!padA.usado()&&!$("#rutA").value.trim()&&!$("#nomA").value.trim()&&$("#resModal").classList.contains("hide");
+  const recarga=()=>{if(recargando)return;recargando=true;if(padR.usado()&&!padR.isEmpty())S.firmaRel=padR.png();sincroniza();guarda();location.reload()};
+  navigator.serviceWorker.addEventListener("controllerchange",()=>{if(!tenia){tenia=true;return}if(libre())recarga();else $("#updBox").classList.remove("hide")});
+  $("#updBtn").onclick=recarga;
+  navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(reg=>{
+    const revisa=()=>{reg.update().catch(()=>{})};
+    document.addEventListener("visibilitychange",()=>{if(document.visibilityState=="visible")revisa()});
+    window.addEventListener("online",revisa);
+  }).catch(()=>{});
+}
 }
 </script>
 </body>
